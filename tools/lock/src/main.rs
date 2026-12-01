@@ -3,8 +3,8 @@
  * lock - simple Wayland screen locker (ext-session-lock-v1)
  *
  * A Wayland port of the slock-rs based `lock`: every output is blanked, the
- * screen is black after initialization, #005577 while a password is typed
- * and #CC3333 after a wrong password. The password is checked with PAM
+ * screen uses a monochrome base after initialization, blue while a password
+ * is typed and red after a wrong password. The password is checked with PAM
  * (service "lock", /etc/pam.d/lock), so no setuid bit is needed.
  *
  *   lock              lock now, exit after unlocking
@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::ptr;
+use std::sync::OnceLock;
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -70,8 +71,15 @@ const INIT: usize = 0;
 const INPUT: usize = 1;
 const FAILED: usize = 2;
 
-/* 0xAARRGGBB, Catppuccin Mocha: base after initialization, blue during input, red wrong password */
-const COLORS: [u32; 3] = [0xff1e_1e2e, 0xff89_b4fa, 0xfff3_8ba8];
+/* 0xAARRGGBB, loaded from the terminal palette: base after initialization,
+ * blue during input, red wrong password. */
+fn colors() -> &'static [u32; 3] {
+    static COLORS: OnceLock<[u32; 3]> = OnceLock::new();
+    COLORS.get_or_init(|| {
+        let theme = wltheme::cached();
+        [theme.base, theme.blue, theme.red]
+    })
+}
 
 /* treat a cleared input like a wrong password (color) */
 const FAILONCLEAR: bool = true;
@@ -221,8 +229,6 @@ struct App {
     qh: QueueHandle<App>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
-    /// keyboard backlight values to put back after unlocking
-    kbd_saved: Vec<(std::path::PathBuf, String)>,
 
     session: Option<SessionLock>,
     surfaces: Vec<Surf>,
@@ -287,7 +293,7 @@ impl App {
         if w == 0 || h == 0 {
             return;
         }
-        let color = COLORS[self.color].to_le_bytes();
+        let color = colors()[self.color].to_le_bytes();
         let (buffer, canvas) =
             match self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Xrgb8888) {
                 Ok(b) => b,
@@ -402,58 +408,10 @@ impl App {
         }
         self.surfaces.clear();
         self.locked = false;
-        self.kbd_restore();
         self.failure = false;
         self.color = INIT;
         if !self.daemon {
             self.exit = Some(0);
-        }
-    }
-
-    /// Keyboard backlight off while locked (the kbd_backlight LEDs in /sys/class/leds).
-    fn kbd_off(&mut self) {
-        if !self.kbd_saved.is_empty() {
-            return;
-        }
-        let Ok(rd) = std::fs::read_dir("/sys/class/leds") else {
-            eprintln!("lock: cannot read /sys/class/leds");
-            return;
-        };
-        let mut found = 0;
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let l = name.to_lowercase();
-            if !(l.contains("kbd") || l.contains("keyboard")) || l.contains("lock") || l.contains("mute") {
-                continue;
-            }
-            found += 1;
-            let path = e.path().join("brightness");
-            let value = match std::fs::read_to_string(&path) {
-                Ok(v) => v.trim().to_string(),
-                Err(err) => {
-                    eprintln!("lock: keyboard backlight {}: cannot read brightness ({})", name, err);
-                    continue;
-                }
-            };
-            if value.is_empty() || value == "0" {
-                continue;
-            }
-            match std::fs::write(&path, "0") {
-                Ok(()) => self.kbd_saved.push((path, value)),
-                Err(err) => eprintln!(
-                    "lock: keyboard backlight {}: cannot write brightness ({}) - check the udev rule and the video group",
-                    name, err
-                ),
-            }
-        }
-        if found == 0 {
-            eprintln!("lock: no keyboard backlight LED found in /sys/class/leds");
-        }
-    }
-
-    fn kbd_restore(&mut self) {
-        for (path, value) in self.kbd_saved.drain(..) {
-            let _ = std::fs::write(path, value);
         }
     }
 
@@ -469,7 +427,6 @@ impl App {
 impl SessionLockHandler for App {
     fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         self.locked = true;
-        self.kbd_off();
         self.draw_all();
     }
 
@@ -478,7 +435,6 @@ impl SessionLockHandler for App {
         self.session = None;
         self.surfaces.clear();
         self.locked = false;
-        self.kbd_restore();
         if !self.daemon {
             eprintln!("lock: cannot lock (already locked, or not supported)");
             self.exit = Some(1);
@@ -731,7 +687,6 @@ fn main() {
         qh: qh.clone(),
         keyboard: None,
         pointer: None,
-        kbd_saved: Vec::new(),
         session: None,
         surfaces: Vec::new(),
         locked: false,
