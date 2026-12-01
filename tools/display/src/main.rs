@@ -5,7 +5,7 @@
 //!   display list [all]  print modes (current resolution only, or all)
 //!   display set OUT WxH RATE
 //! Chosen modes are saved in ~/.local/state/refreshrate. Menus use
-//! ~/.config/menu/menu, messages go through notify-send.
+//! ~/.local/bin/menu, messages go through notify-send.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -234,7 +234,7 @@ fn notify(title: &str, msg: &str, critical: bool) {
 
 /// Show `items` in the menu tool; None when cancelled.
 fn pick(prompt: &str, items: &[String]) -> Option<String> {
-    let mut child = Command::new(format!("{}/.config/menu/menu", home()))
+    let mut child = Command::new(format!("{}/.local/bin/menu", home()))
         .args(["-l", "15", "-p", prompt])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
