@@ -3,7 +3,7 @@ return {
   {
     "nvim-lualine/lualine.nvim",
     opts = function()
-      local box = "#313244"
+      local box = require("config.theme").box
       return {
         options = {
           theme = "catppuccin",
@@ -48,9 +48,12 @@ return {
     name = "catppuccin",
     priority = 1000,
     opts = function()
+      local theme = require("config.theme")
       return {
         flavour = "mocha",
         background = { light = "mocha", dark = "mocha" },
+        -- Follow the terminal palette (foot.ini) for both neutrals and accents.
+        color_overrides = { mocha = theme.overrides },
         transparent_background = false,
         show_end_of_buffer = false,
         term_colors = true,
