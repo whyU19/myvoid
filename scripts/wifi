@@ -61,7 +61,7 @@ if [ -z "$networks" ]; then
   exit 0
 fi
 
-network=$(printf '%s\n' "$networks" | "$HOME/.config/menu/menu" "$@" -l 15 -p "Wi-Fi>")
+network=$(printf '%s\n' "$networks" | "$HOME/.local/bin/menu" "$@" -l 15 -p "Wi-Fi>")
 [ -z "$network" ] && exit 0
 
 network="${network% \*}"
@@ -107,7 +107,7 @@ if [ "$security" = "open" ]; then
   exit 0
 fi
 
-pass=$(printf '' | "$HOME/.config/menu/menu" "$@" -P -p "Password $network>")
+pass=$(printf '' | "$HOME/.local/bin/menu" "$@" -P -p "Password $network>")
 [ -z "$pass" ] && exit 0
 
 _wifi_connect "$pass"

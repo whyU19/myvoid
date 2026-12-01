@@ -8,13 +8,13 @@ export _JAVA_AWT_WM_NONREPARENTING=1
 
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
 
-"$HOME/.config/display/display" restore </dev/null >/dev/null 2>&1
-"$HOME/.config/setbg/setbg" restore </dev/null >/dev/null 2>&1 &
+"$HOME/.local/bin/display" restore </dev/null >/dev/null 2>&1
+"$HOME/.local/bin/setbg" restore </dev/null >/dev/null 2>&1 &
 
-"$HOME/.config/lock/lock" -a 300 600 </dev/null >/dev/null 2>>"$HOME/.local/state/lock.log" &
+"$HOME/.local/bin/lock" -a 300 600 </dev/null >/dev/null 2>>"$HOME/.local/state/lock.log" &
 LOCK_PID=$!
 
-"$HOME/.config/clipboard/clipboard" watch </dev/null >/dev/null 2>&1 &
+"$HOME/.local/bin/clipboard" watch </dev/null >/dev/null 2>&1 &
 CB_PID=$!
 
 pipewire </dev/null >/dev/null 2>&1 &
@@ -25,7 +25,7 @@ PWPULSE_PID=$!
 wireplumber </dev/null >/dev/null 2>&1 &
 WP_PID=$!
 
-"$HOME/.config/status/status"
+"$HOME/.local/bin/status"
 
 kill $LOCK_PID $CB_PID $PW_PID $PWPULSE_PID $WP_PID 2>/dev/null
 pkill -U "$(id -u)" -x setbg 2>/dev/null

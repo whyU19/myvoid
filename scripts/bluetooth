@@ -167,7 +167,7 @@ if [ -z "$devices" ]; then
   exit 0
 fi
 
-choice=$(printf '%s' "$devices" | "$HOME/.config/menu/menu" "$@" -l 15 -p "Bluetooth>")
+choice=$(printf '%s' "$devices" | "$HOME/.local/bin/menu" "$@" -l 15 -p "Bluetooth>")
 [ -z "$choice" ] && exit 0
 
 mac=$(awk '{print $1}' <<<"$choice")
