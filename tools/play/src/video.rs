@@ -94,10 +94,12 @@ impl App {
         }
         let pos = pos.max(0.0);
         let ss = format!("{:.3}", pos);
+        let bg = wlkit::theme().base & 0x00ff_ffff;
         let vf = format!(
-            "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black",
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x{bg:06x}",
             w = self.vw,
-            h = self.vh
+            h = self.vh,
+            bg = bg
         );
         let spawned = Command::new("ffmpeg")
             .args([
@@ -214,22 +216,18 @@ impl App {
             Ok(b) => b,
             Err(_) => return,
         };
-        match &self.frame {
-            Some(f) if self.vw == (self.w & !1) && self.vh == (self.h & !1) => {
+        let bg = wlkit::theme().base.to_le_bytes();
+        for px in canvas.as_chunks_mut::<4>().0 {
+            *px = bg;
+        }
+        if let Some(f) = &self.frame {
+            if self.vw == (self.w & !1) && self.vh == (self.h & !1) {
                 // frame is vw x vh; copy row by row into the w x h buffer
                 let (vw, vh) = (self.vw as usize, self.vh as usize);
                 let stride = self.w as usize * 4;
-                for b in canvas.iter_mut() {
-                    *b = 0;
-                }
                 for y in 0..vh.min(self.h as usize) {
                     let src = &f[y * vw * 4..(y + 1) * vw * 4];
                     canvas[y * stride..y * stride + vw * 4].copy_from_slice(src);
-                }
-            }
-            _ => {
-                for b in canvas.iter_mut() {
-                    *b = 0;
                 }
             }
         }
