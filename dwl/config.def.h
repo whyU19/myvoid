@@ -244,6 +244,7 @@ static const char *termcmd[] = { "foot", NULL };
 static const Key keys[] = {
 	/* modifier                  key                  function          argument */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      spawn,            {.v = termcmd} },
+	{ MODKEY, XKB_KEY_w, spawn, {.v = (const char *[]){ "qutebrowser", NULL } } },
 	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.i = +1} },
 	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.i = -1} },
 	{ MODKEY,                    XKB_KEY_i,           incnmaster,       {.i = +1} },
@@ -282,6 +283,7 @@ static const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_a,           spawn,            SHCMD("$HOME/.local/bin/menu -r") },
 	{ MODKEY,                    XKB_KEY_v,           spawn,            SHCMD("$HOME/.local/bin/clipboard history") },
 	{ MODKEY,                    XKB_KEY_n,           spawn,            SHCMD("$HOME/.local/bin/notif history") },
+	{ MODKEY,                    XKB_KEY_p,           spawn,            SHCMD("$HOME/.local/bin/pass") },
 	{ MODKEY,                    XKB_KEY_w,           spawn,            SHCMD("$HOME/.local/bin/wifi") },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_b,           spawn,            SHCMD("$HOME/.local/bin/bluetooth") },
 	{ MODKEY,                    XKB_KEY_x,           spawn,            SHCMD("$HOME/.local/bin/display") },
