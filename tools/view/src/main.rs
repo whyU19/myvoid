@@ -149,8 +149,8 @@ impl App {
         let (w, h) = (self.w as i32, self.h as i32);
         let scale = self.zoom.unwrap_or_else(|| self.fit());
         let px = match &self.img {
-            Some(i) => wlkit::render(i, self.w, self.h, scale, self.pan.0, self.pan.1, theme::CRUST),
-            None => wlkit::solid(self.w, self.h, theme::CRUST),
+            Some(i) => wlkit::render(i, self.w, self.h, scale, self.pan.0, self.pan.1, theme().crust),
+            None => wlkit::solid(self.w, self.h, theme().crust),
         };
         let (buffer, canvas) = match self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xrgb8888) {
             Ok(b) => b,
