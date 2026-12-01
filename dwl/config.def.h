@@ -244,7 +244,7 @@ static const char *termcmd[] = { "foot", NULL };
 static const Key keys[] = {
 	/* modifier                  key                  function          argument */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      spawn,            {.v = termcmd} },
-	{ MODKEY, XKB_KEY_w, spawn, {.v = (const char *[]){ "qutebrowser", NULL } } },
+	{ MODKEY,                    XKB_KEY_q,           spawn,            {.v = (const char *[]){ "qutebrowser", NULL } } },
 	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.i = +1} },
 	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.i = -1} },
 	{ MODKEY,                    XKB_KEY_i,           incnmaster,       {.i = +1} },
