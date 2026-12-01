@@ -1,31 +1,194 @@
-//! Shared helpers for the Wayland tools: Catppuccin Mocha colors, a tiny
+//! Shared helpers for the Wayland tools: terminal-driven colors, a tiny
 //! software canvas (BGRA / wl_shm), font rendering and image scaling.
 //! Pixel format everywhere is little-endian ARGB8888 (bytes B,G,R,A).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use image::imageops::{self, FilterType};
 use image::RgbaImage;
 
-/// Catppuccin Mocha, 0xAARRGGBB.
-pub mod theme {
-    pub const CRUST: u32 = 0xff11111b;
-    pub const MANTLE: u32 = 0xff181825;
-    pub const BASE: u32 = 0xff1e1e2e;
-    pub const SURFACE0: u32 = 0xff313244;
-    pub const SURFACE1: u32 = 0xff45475a;
-    pub const OVERLAY0: u32 = 0xff6c7086;
-    pub const TEXT: u32 = 0xffcdd6f4;
-    pub const BLUE: u32 = 0xff89b4fa;
-    pub const MAUVE: u32 = 0xffcba6f7;
-    pub const RED: u32 = 0xfff38ba8;
-    pub const GREEN: u32 = 0xffa6e3a1;
+pub use wltheme::Palette;
+
+/// Palette read from `~/.config/foot/foot.ini` (cached for the process).
+pub fn theme() -> &'static Palette {
+    wltheme::cached()
 }
 
-/// UI font size in points; converted to pixels at 96 dpi.
-pub const FONT_PT: f32 = 16.0;
+/// Font selected by the terminal's `[main] font=` setting.
+struct FontSpec {
+    families: Vec<String>,
+    pt: f32,
+    weight: fontdb::Weight,
+    style: fontdb::Style,
+}
+
+impl Default for FontSpec {
+    fn default() -> Self {
+        Self {
+            families: vec!["FiraCode Nerd Font".into(), "Fira Code".into()],
+            pt: 16.0,
+            weight: fontdb::Weight::BOLD,
+            style: fontdb::Style::Normal,
+        }
+    }
+}
+
+/// Terminal font, cached for the process.
+fn font_spec() -> &'static FontSpec {
+    static SPEC: OnceLock<FontSpec> = OnceLock::new();
+    SPEC.get_or_init(load_font_spec)
+}
+
+fn load_font_spec() -> FontSpec {
+    let Some(path) = config_path() else {
+        return FontSpec::default();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return FontSpec::default();
+    };
+    let mut section = String::new();
+    let mut fonts = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = line
+                .trim_matches(|c| c == '[' || c == ']')
+                .trim()
+                .to_string();
+            continue;
+        }
+        if section != "main" {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim() == "font" {
+                fonts.push(value.trim().to_string());
+            }
+        }
+    }
+    let Some(first) = fonts.first() else {
+        return FontSpec::default();
+    };
+    let mut spec = parse_font(first);
+    for font in fonts.iter().skip(1) {
+        let family = font.split(':').next().unwrap_or("").trim();
+        let family = family.trim_matches('"').trim_matches('\'');
+        if !family.is_empty() && !spec.families.iter().any(|f| f == family) {
+            spec.families.push(family.to_string());
+        }
+    }
+    spec
+}
+
+fn parse_font(pattern: &str) -> FontSpec {
+    let mut parts = pattern.split(':');
+    let family = parts.next().unwrap_or("").trim();
+    let family = family.trim_matches('"').trim_matches('\'');
+    let mut spec = FontSpec {
+        families: Vec::new(),
+        pt: 16.0,
+        weight: fontdb::Weight::NORMAL,
+        style: fontdb::Style::Normal,
+    };
+    if !family.is_empty() {
+        spec.families.push(family.to_string());
+    }
+    for part in parts {
+        let Some((key, value)) = part.split_once('=') else {
+            continue;
+        };
+        match key.trim().to_ascii_lowercase().as_str() {
+            "size" => {
+                if let Some(size) = number(value) {
+                    spec.pt = size;
+                }
+            }
+            "pixelsize" => {
+                if let Some(size) = number(value) {
+                    spec.pt = size * 72.0 / 96.0;
+                }
+            }
+            "weight" => spec.weight = parse_weight(value, spec.weight),
+            "slant" | "style" => {
+                let value = value.trim().to_ascii_lowercase();
+                if value.contains("bold") {
+                    spec.weight = fontdb::Weight::BOLD;
+                }
+                spec.style = parse_style(&value, spec.style);
+            }
+            _ => {}
+        }
+    }
+    if spec.families.is_empty() {
+        spec.families = FontSpec::default().families;
+    }
+    spec
+}
+
+fn number(value: &str) -> Option<f32> {
+    value
+        .trim()
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .parse()
+        .ok()
+}
+
+fn parse_weight(value: &str, fallback: fontdb::Weight) -> fontdb::Weight {
+    let value = value.trim().to_ascii_lowercase().replace(['-', ' '], "");
+    let numeric = match value.as_str() {
+        "thin" => 100,
+        "extralight" | "ultralight" => 200,
+        "light" => 300,
+        "regular" | "normal" | "book" => 400,
+        "medium" => 500,
+        "demibold" | "semibold" => 600,
+        "bold" => 700,
+        "extrabold" | "ultrabold" => 800,
+        "black" | "heavy" => 900,
+        _ => return value.parse().map(fontdb::Weight).unwrap_or(fallback),
+    };
+    fontdb::Weight(numeric)
+}
+
+fn parse_style(value: &str, fallback: fontdb::Style) -> fontdb::Style {
+    if value.contains("italic") {
+        fontdb::Style::Italic
+    } else if value.contains("oblique") {
+        fontdb::Style::Oblique
+    } else if value.contains("normal") || value.is_empty() {
+        fontdb::Style::Normal
+    } else {
+        fallback
+    }
+}
+
+fn family(name: &str) -> fontdb::Family<'_> {
+    if name.eq_ignore_ascii_case("serif") {
+        fontdb::Family::Serif
+    } else if name.eq_ignore_ascii_case("sans-serif") {
+        fontdb::Family::SansSerif
+    } else if name.eq_ignore_ascii_case("cursive") {
+        fontdb::Family::Cursive
+    } else if name.eq_ignore_ascii_case("fantasy") {
+        fontdb::Family::Fantasy
+    } else if name.eq_ignore_ascii_case("monospace") {
+        fontdb::Family::Monospace
+    } else {
+        fontdb::Family::Name(name)
+    }
+}
+
+fn config_path() -> Option<PathBuf> {
+    wltheme::config_path()
+}
 
 pub struct Canvas<'a> {
     pub buf: &'a mut [u8],
@@ -118,28 +281,39 @@ pub struct Font {
 }
 
 impl Font {
-    /// Loads FiraCode Nerd Font / Fira Code (bold if asked) plus a few
-    /// fallbacks for missing glyphs. Returns None if no font is installed.
-    pub fn load(pt: f32, bold: bool) -> Option<Font> {
+    /// Loads the terminal font from `foot.ini` plus a few fallbacks for
+    /// missing glyphs. Returns None if no font is installed.
+    pub fn load() -> Option<Font> {
+        let spec = font_spec();
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
-        let weight = if bold { fontdb::Weight::BOLD } else { fontdb::Weight::NORMAL };
-        let mut faces = Vec::new();
+        let mut names = spec.families.clone();
         for fam in [
-            "FiraCode Nerd Font",
             "Fira Code",
+            "Symbols Nerd Font",
             "DejaVu Sans Mono",
             "Noto Sans Mono",
             "DejaVu Sans",
             "Noto Sans",
         ] {
-            let q = fontdb::Query {
-                families: &[fontdb::Family::Name(fam)],
-                weight,
+            if !names.iter().any(|name| name.eq_ignore_ascii_case(fam)) {
+                names.push(fam.to_string());
+            }
+        }
+        let mut faces = Vec::new();
+        for fam in &names {
+            let mut q = fontdb::Query {
+                families: &[family(fam)],
+                weight: spec.weight,
                 stretch: fontdb::Stretch::Normal,
-                style: fontdb::Style::Normal,
+                style: spec.style,
             };
-            if let Some(id) = db.query(&q) {
+            let mut id = db.query(&q);
+            if id.is_none() && spec.style != fontdb::Style::Normal {
+                q.style = fontdb::Style::Normal;
+                id = db.query(&q);
+            }
+            if let Some(id) = id {
                 let face = db
                     .with_face_data(id, |data, index| {
                         fontdue::Font::from_bytes(
@@ -160,7 +334,7 @@ impl Font {
         if faces.is_empty() {
             return None;
         }
-        let px = pt * 96.0 / 72.0;
+        let px = spec.pt * 96.0 / 72.0;
         let (ascent, descent) = match faces[0].horizontal_line_metrics(px) {
             Some(m) => (m.ascent.ceil() as i32, (-m.descent).ceil() as i32),
             None => (px.ceil() as i32, (px / 4.0).ceil() as i32),
