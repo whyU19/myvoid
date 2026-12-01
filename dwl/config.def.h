@@ -1,4 +1,6 @@
 /* Taken from https://github.com/djpohly/dwl/issues/466 */
+#include <string.h>
+
 #define COLOR(hex)    { ((hex >> 24) & 0xFF) / 255.0f, \
                         ((hex >> 16) & 0xFF) / 255.0f, \
                         ((hex >> 8) & 0xFF) / 255.0f, \
@@ -8,12 +10,133 @@ static const int sloppyfocus               = 1;  /* focus follows mouse */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
 static const unsigned int borderpx         = 2;  /* border pixel of windows */
 static const unsigned int snap             = 32; /* snap pixel */
-static const float rootcolor[]             = COLOR(0x1e1e2eff); /* Catppuccin Mocha base */
-static const float bordercolor[]           = COLOR(0x313244ff); /* surface0 */
-static const float focuscolor[]            = COLOR(0x45475aff); /* surface1 */
-static const float urgentcolor[]           = COLOR(0xf38ba8ff); /* red */
-/* This conforms to the xdg-protocol. Set the alpha to zero to restore the old behavior */
-static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
+static float rootcolor[]                   = COLOR(0x1f1f1fff); /* monochrome base */
+static float bordercolor[]                 = COLOR(0x333333ff); /* monochrome surface0 */
+static float focuscolor[]                  = COLOR(0x484848ff); /* monochrome surface1 */
+static float urgentcolor[]                 = COLOR(0xf38ba8ff); /* red */
+/* Fullscreen backdrop (xdg-protocol); follows the terminal background. Set the
+ * alpha to zero to restore the old transparent behavior. */
+static float fullscreen_bg[]               = COLOR(0x1f1f1fff);
+
+/* Follow ~/.config/foot/foot.ini at startup (no rebuild needed when the
+ * terminal colors change). Background/foreground drive the neutral borders,
+ * regular1 (ANSI red) is used for urgent windows. */
+static unsigned int
+theme_hex(const char *s)
+{
+	unsigned int v = 0;
+	int n = 0;
+	while (*s == ' ' || *s == '\t')
+		s++;
+	if (*s == '#')
+		s++;
+	else if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+		s += 2;
+	for (; n < 8; n++, s++) {
+		unsigned int d;
+		if (*s >= '0' && *s <= '9')
+			d = *s - '0';
+		else if (*s >= 'a' && *s <= 'f')
+			d = *s - 'a' + 10;
+		else if (*s >= 'A' && *s <= 'F')
+			d = *s - 'A' + 10;
+		else
+			break;
+		v = (v << 4) | d;
+	}
+	if (n == 6)
+		return 0xff000000u | v;
+	if (n == 8) /* #RRGGBBAA -> 0xAARRGGBB */
+		return ((v & 0xFF) << 24) | (v >> 8);
+	return 0;
+}
+
+static void
+theme_set(float dst[4], unsigned int c)
+{
+	dst[0] = ((c >> 16) & 0xFF) / 255.0f;
+	dst[1] = ((c >> 8) & 0xFF) / 255.0f;
+	dst[2] = (c & 0xFF) / 255.0f;
+	dst[3] = ((c >> 24) & 0xFF) / 255.0f;
+}
+
+static unsigned int
+theme_mix(unsigned int a, unsigned int b, float t)
+{
+	float ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+	float br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+	unsigned int r = ar + (br - ar) * t + 0.5f;
+	unsigned int g = ag + (bg - ag) * t + 0.5f;
+	unsigned int bl = ab + (bb - ab) * t + 0.5f;
+	return 0xff000000u | (r << 16) | (g << 8) | bl;
+}
+
+__attribute__((constructor))
+static void
+theme_load(void)
+{
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	const char *home = getenv("HOME");
+	char path[4096];
+	FILE *f;
+	unsigned int bg = 0, fg = 0, red = 0;
+	int colors = 0;
+	char line[512];
+
+	if (xdg && *xdg)
+		snprintf(path, sizeof(path), "%s/foot/foot.ini", xdg);
+	else if (home)
+		snprintf(path, sizeof(path), "%s/.config/foot/foot.ini", home);
+	else
+		return;
+	f = fopen(path, "r");
+	if (!f)
+		return;
+
+	while (fgets(line, sizeof(line), f)) {
+		char *p = line;
+		char *eq;
+		char *end;
+		unsigned int c;
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (*p == '[') {
+			colors = strncmp(p, "[colors", 7) == 0;
+			continue;
+		}
+		if (!colors || *p == '#' || *p == '\n' || *p == '\r')
+			continue;
+		eq = strchr(p, '=');
+		if (!eq)
+			continue;
+		*eq = '\0';
+		end = eq;
+		while (end > p && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+			end--;
+		*end = '\0';
+		c = theme_hex(eq + 1);
+		if (!c)
+			continue;
+		if (!strcmp(p, "background"))
+			bg = c;
+		else if (!strcmp(p, "foreground"))
+			fg = c;
+		else if (!strcmp(p, "regular1"))
+			red = c;
+	}
+	fclose(f);
+
+	if (bg) {
+		theme_set(rootcolor, bg);
+		theme_set(fullscreen_bg, bg);
+	}
+	if (bg && fg) {
+		theme_set(bordercolor, theme_mix(bg, fg, 0.11f));
+		theme_set(focuscolor, theme_mix(bg, fg, 0.225f));
+	}
+	if (red)
+		theme_set(urgentcolor, red);
+}
 
 /* tagging - TAGCOUNT must be no greater than 31 */
 #define TAGCOUNT (9)
@@ -22,12 +145,9 @@ static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You ca
 static int log_level = WLR_ERROR;
 
 static const Rule rules[] = {
-	/* app_id             title       tags mask     isfloating   monitor  nosuspend */
-	{ "Gimp",             NULL,       0,            1,           -1,      0 }, /* Start on currently visible tags floating, not tiled */
-	{ "firefox",          NULL,       1 << 8,       0,           -1,      0 }, /* Start on ONLY tag "9" */
-	{ "annerlord",        NULL,       0,            0,           -1,      1 },
-	{ NULL,               "annerlord", 0,           0,           -1,      1 },
-	{ NULL,               "ount & Blade", 0,        0,           -1,      1 },
+	/* app_id             title       tags mask     isfloating   monitor */
+	{ "Gimp",             NULL,       0,            1,           -1 }, /* Start on currently visible tags floating, not tiled */
+	{ "firefox",          NULL,       1 << 8,       0,           -1 }, /* Start on ONLY tag "9" */
     /* default/example rule: can be changed but cannot be eliminated; at least one rule must exist */
 };
 
@@ -158,23 +278,24 @@ static const Key keys[] = {
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_q,           quit,             {0} },
 
 	/* scripts and tools (see ~/.local/bin) */
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_l,           spawn,            SHCMD("$HOME/.config/lock/lock") },
-	{ MODKEY,                    XKB_KEY_a,           spawn,            SHCMD("$HOME/.config/menu/menu -r") },
-	{ MODKEY,                    XKB_KEY_v,           spawn,            SHCMD("$HOME/.config/clipboard/clipboard history") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_l,           spawn,            SHCMD("$HOME/.local/bin/lock") },
+	{ MODKEY,                    XKB_KEY_a,           spawn,            SHCMD("$HOME/.local/bin/menu -r") },
+	{ MODKEY,                    XKB_KEY_v,           spawn,            SHCMD("$HOME/.local/bin/clipboard history") },
+	{ MODKEY,                    XKB_KEY_n,           spawn,            SHCMD("$HOME/.local/bin/notif history") },
 	{ MODKEY,                    XKB_KEY_w,           spawn,            SHCMD("$HOME/.local/bin/wifi") },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_b,           spawn,            SHCMD("$HOME/.local/bin/bluetooth") },
-	{ MODKEY,                    XKB_KEY_x,           spawn,            SHCMD("$HOME/.config/display/display") },
-	{ MODKEY,                    XKB_KEY_s,           spawn,            SHCMD("$HOME/.config/capture/capture shot") },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_s,           spawn,            SHCMD("$HOME/.config/capture/capture shot area") },
-	{ MODKEY,                    XKB_KEY_r,           spawn,            SHCMD("$HOME/.config/capture/capture rec") },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_r,           spawn,            SHCMD("$HOME/.config/capture/capture rec area") },
+	{ MODKEY,                    XKB_KEY_x,           spawn,            SHCMD("$HOME/.local/bin/display") },
+	{ MODKEY,                    XKB_KEY_s,           spawn,            SHCMD("$HOME/.local/bin/capture shot") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_s,           spawn,            SHCMD("$HOME/.local/bin/capture shot area") },
+	{ MODKEY,                    XKB_KEY_r,           spawn,            SHCMD("$HOME/.local/bin/capture rec") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_r,           spawn,            SHCMD("$HOME/.local/bin/capture rec area") },
 	{ MODKEY,                    XKB_KEY_equal,       spawn,            SHCMD("$HOME/.local/bin/brightness up") },
 	{ MODKEY,                    XKB_KEY_minus,       spawn,            SHCMD("$HOME/.local/bin/brightness down") },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_equal,       spawn,            SHCMD("$HOME/.local/bin/volume up") },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_minus,       spawn,            SHCMD("$HOME/.local/bin/volume down") },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_m,           spawn,            SHCMD("$HOME/.local/bin/volume mute") },
-	{ MODKEY,                    XKB_KEY_bracketright, spawn,           SHCMD("$HOME/.config/setbg/setbg next") },
-	{ MODKEY,                    XKB_KEY_bracketleft, spawn,            SHCMD("$HOME/.config/setbg/setbg prev") },
+	{ MODKEY,                    XKB_KEY_bracketright, spawn,           SHCMD("$HOME/.local/bin/setbg next") },
+	{ MODKEY,                    XKB_KEY_bracketleft, spawn,            SHCMD("$HOME/.local/bin/setbg prev") },
 
 	/* Ctrl-Alt-Backspace and Ctrl-Alt-Fx used to be handled by X server */
 	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_BackSpace, quit, {0} },
