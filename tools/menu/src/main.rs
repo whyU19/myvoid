@@ -48,7 +48,7 @@ use smithay_client_toolkit::{
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
-use wlkit::{theme, Canvas, Font, FONT_PT};
+use wlkit::{theme, Canvas, Font};
 
 const PAD: i32 = 10;
 const BTN_LEFT: u32 = 0x110;
@@ -165,7 +165,7 @@ impl App {
         if let Some((is_img, path)) = &it.pv {
             if *is_img {
                 if self.pw > 0 && self.ph > 0 {
-                    self.preview_img = wlkit::load_fit(path, self.pw, self.ph, false, theme::BASE);
+                    self.preview_img = wlkit::load_fit(path, self.pw, self.ph, false, theme().base);
                 }
             } else if let Ok(f) = std::fs::File::open(path) {
                 let mut buf = Vec::new();
@@ -331,7 +331,7 @@ impl App {
             let listw = if self.haspv { g.lw } else { g.w };
 
             // one solid colour, like a terminal: no panels, borders or bars
-            cv.rect(g.x, g.y, g.w, g.h, theme::BASE);
+            cv.rect(g.x, g.y, g.w, g.h, theme().base);
 
             // prompt + query
             let shown: String = if self.password {
@@ -346,8 +346,8 @@ impl App {
             };
             let ty = g.y + (g.hh - fh) / 2;
             let fitted = self.font.fit(&line, g.w - 2 * PAD).to_string();
-            let used = self.font.draw(&mut cv, g.x + PAD, ty, &fitted, theme::TEXT, g.w - 2 * PAD);
-            cv.rect(g.x + PAD + used, ty, self.font.width("m"), fh, 0xfff5_e0dc); // block cursor
+            let used = self.font.draw(&mut cv, g.x + PAD, ty, &fitted, theme().text, g.w - 2 * PAD);
+            cv.rect(g.x + PAD + used, ty, self.font.width("m"), fh, theme().peach); // block cursor
 
             // rows
             for i in 0..g.rows {
@@ -358,11 +358,11 @@ impl App {
                 let it = &self.items[self.vis[idx]];
                 let y = g.y + g.hh + i as i32 * g.rowh;
                 if idx == self.sel {
-                    cv.rect(g.x, y, listw, g.rowh, theme::SURFACE0);
+                    cv.rect(g.x, y, listw, g.rowh, theme().surface0);
                 }
                 let col = match &it.pv {
-                    Some((true, _)) => theme::MAUVE,
-                    _ => theme::TEXT,
+                    Some((true, _)) => theme().mauve,
+                    _ => theme().text,
                 };
                 let mut tx = g.x + PAD;
                 if self.has_icons {
@@ -389,7 +389,7 @@ impl App {
                     g.x + PAD,
                     g.y + g.hh + (g.rowh - fh) / 2,
                     "no matches",
-                    theme::OVERLAY0,
+                    theme().overlay0,
                     listw - 2 * PAD,
                 );
             }
@@ -404,7 +404,7 @@ impl App {
                     let prows = (g.h - g.hh - 2 * PAD) / fh;
                     for (i, l) in text.lines().take(prows.max(0) as usize).enumerate() {
                         let l = l.replace('\t', "  ");
-                        self.font.draw(&mut cv, px, py + i as i32 * fh, &l, theme::TEXT, g.w - g.lw - 2 * PAD);
+                        self.font.draw(&mut cv, px, py + i as i32 * fh, &l, theme().text, g.w - g.lw - 2 * PAD);
                     }
                 }
             }
@@ -824,7 +824,7 @@ fn launch(chosen: &str, apps: &HashMap<String, String>) {
         return;
     }
     if let Some(res) = calc(chosen) {
-        if let Ok(mut c) = Command::new(format!("{}/.config/clipboard/clipboard", std::env::var("HOME").unwrap_or_default())).stdin(Stdio::piped()).spawn() {
+        if let Ok(mut c) = Command::new(format!("{}/.local/bin/clipboard", std::env::var("HOME").unwrap_or_default())).stdin(Stdio::piped()).spawn() {
             if let Some(mut stdin) = c.stdin.take() {
                 let _ = stdin.write_all(res.as_bytes());
             }
@@ -880,7 +880,7 @@ fn main() {
         let (items, haspv) = read_items(tabs);
         (items, haspv, HashMap::new())
     };
-    let font = match Font::load(FONT_PT, true) {
+    let font = match Font::load() {
         Some(f) => f,
         None => {
             eprintln!("menu: no usable font found");
