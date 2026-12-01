@@ -48,7 +48,7 @@ use smithay_client_toolkit::{
 };
 
 const FPS: u64 = 30;
-const BORDER: u32 = 0xff89_b4fa; // Catppuccin blue, 0xAARRGGBB
+// Selection border uses the terminal accent color (0xAARRGGBB).
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -284,7 +284,7 @@ impl App {
                 let b = a + (rw * 4) as usize;
                 canvas[a..b].copy_from_slice(&s.base[a..b]);
             }
-            let px = BORDER.to_le_bytes();
+            let px = wltheme::cached().blue.to_le_bytes();
             let mut put = |xx: i32, yy: i32| {
                 if xx >= 0 && yy >= 0 && xx < w && yy < h {
                     let o = ((yy * w + xx) * 4) as usize;
@@ -602,7 +602,7 @@ fn save_png(rgba: Vec<u8>, w: u32, h: u32) -> Option<String> {
 
 fn copy_png(path: &str) {
     if let Ok(f) = File::open(path) {
-        let _ = Command::new(format!("{}/.config/clipboard/clipboard", home()))
+        let _ = Command::new(format!("{}/.local/bin/clipboard", home()))
             .args(["-t", "image/png"])
             .stdin(Stdio::from(f))
             .stdout(Stdio::null())
