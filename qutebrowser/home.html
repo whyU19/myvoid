@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Homepage</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --bg: #1f1f1f;
+      --fg: #d6d6d6;
+      --red: #f38ba8;
+      --yellow: #f9e2af;
+      --green: #a6e3a1;
+      --teal: #94e2d5;
+      --blue: #89b4fa;
+      --mauve: #f5c2e7;
+      --font: "FiraCode Nerd Font", "Fira Code", monospace;
+      --font-size: 21.33px;
+      --font-weight: 700;
+      --font-style: normal;
+    }
+    html, body {
+      background-color: var(--bg);
+      color: var(--fg);
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+    a, p, span {
+      font-family: var(--font);
+      font-size: calc(var(--font-size) * 1.5);
+      font-weight: var(--font-weight);
+      font-style: var(--font-style);
+      text-align: center;
+      color: var(--red);
+      line-height: 1.35;
+      margin-top: 0;
+      margin-bottom: 0;
+      text-decoration: none;
+    }
+    a:hover {
+      color: var(--blue);
+    }
+    .search {
+      color: var(--yellow);
+      font-weight: bold;
+    }
+    .search:hover {
+      background-color: var(--yellow);
+      color: var(--bg);
+    }
+
+    div {
+      margin: auto;
+      width: 50%;
+      text-align: center;
+    }
+    .logo {
+      max-width: 420px;
+      width: 60%;
+      height: auto;
+    }
+    .links {
+      margin-top: 60px;
+    }
+    .links a, .links span {
+      margin: 0 15px;
+      font-size: calc(var(--font-size) * 3.375);
+    }
+  </style>
+</head>
+
+<body>
+  <br><br><br>
+  <div class="icon">
+    <img class="logo" src="logo.png" alt="qb">
+  </div>
+  <br><br>
+  <div class="links">
+    <span class="search">[o] Search</span>
+  </div>
+</body>
+
+</html>
