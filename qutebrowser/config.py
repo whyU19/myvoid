@@ -1,6 +1,7 @@
 # The terminal is the source of truth: neutrals come from foot.ini's
 # background/foreground and accents from regular1-regular6. The home page is
-# rendered into the cache with the same palette so its URL stays clean.
+# rendered next to this file (in ~/.config/qutebrowser) with the same palette
+# so its URL stays clean.
 
 import os
 from pathlib import Path
@@ -252,12 +253,7 @@ theme_style = (
     " }</style>"
 )
 try:
-    cache_dir = Path(
-        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-        "qutebrowser",
-    )
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    home_cache = cache_dir / "home.html"
+    home_cache = Path(CONFIG_DIR, "home.generated.html")
     rendered = home_source.read_text(encoding="utf-8").replace(
         'src="logo.png"',
         f'src="{Path(CONFIG_DIR, "logo.png").as_uri()}"',
@@ -438,13 +434,7 @@ c.fonts.web.family.fantasy = font_family
 c.fonts.web.family.cursive = font_family
 
 c.qt.args = [
-    "enable-gpu-rasterization",
-    "enable-zero-copy",
-    "enable-native-gpu-memory-buffers",
-    "ignore-gpu-blocklist",
-    "enable-accelerated-video-decode",
-    "enable-accelerated-mjpeg-decode",
-    "enable-accelerated-vpx-decode",
+    "disable-gpu-compositing",
 ]
 
 c.content.webgl = True
