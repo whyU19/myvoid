@@ -87,7 +87,7 @@ impl App {
             return;
         }
         let scale = wlkit::fit_scale(self.img.width(), self.img.height(), w, h, true);
-        let px = wlkit::render(&self.img, w, h, scale, 0, 0, theme::BASE);
+        let px = wlkit::render(&self.img, w, h, scale, 0, 0, theme().base);
         let (buffer, canvas) =
             match self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Xrgb8888) {
                 Ok(b) => b,
