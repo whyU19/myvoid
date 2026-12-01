@@ -28,7 +28,7 @@ detect_hw() {
   # Battery detection
   IS_LAPTOP=0
   case "$(cat /sys/class/dmi/id/chassis_type 2>/dev/null)" in
-    8 | 9 | 10 | 14 | 31 | 32) IS_LAPTOP=1 ;;
+  8 | 9 | 10 | 14 | 31 | 32) IS_LAPTOP=1 ;;
   esac
   ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && IS_LAPTOP=1
 
@@ -54,7 +54,7 @@ build_pkgs() {
 
   EXTRA_PKGS="git curl pipewire wireplumber libspa-bluetooth alsa-utils bluez mesa-dri pulseaudio-utils foot
   font-firacode fzf neovim ffmpeg libnotify
-  eza bat fd ripgrep dust duf procs"
+  eza bat fd ripgrep dust duf procs qutebrowser"
 
   [ "$IS_LAPTOP" -eq 1 ] && EXTRA_PKGS="$EXTRA_PKGS tlp"
 
@@ -112,7 +112,7 @@ write_env() {
 }
 
 write_chroot_script() {
-cat >"$1" <<'CHROOT_EOF'
+  cat >"$1" <<'CHROOT_EOF'
 #!/bin/bash
 set -e
 . /root/install.env
@@ -311,19 +311,37 @@ rm -rf "$H/.config/tools"
 cp -r "$DOT/tools" "$H/.config/tools"
 CARGO_HOME=/root/.cargo-build CARGO_TARGET_DIR=/root/tools-target \
   cargo build --release --manifest-path "$H/.config/tools/Cargo.toml" 2>&1 | tee /root/tools-build.log
-for name in menu setbg view play display status lock capture clipboard; do
-  mkdir -p "$H/.config/$name"
-  install -m 755 "/root/tools-target/release/$name" "$H/.config/$name/$name"
+mkdir -p "$H/.local/bin"
+for name in menu setbg view play display status lock capture clipboard notif pass; do
+  install -m 755 "/root/tools-target/release/$name" "$H/.local/bin/$name"
+  rm -rf "$H/.config/$name"
 done
+# Remove the pre-rename binary.
+rm -f "$H/.local/bin/jaiba"
+rm -rf "$H/.config/jaiba"
 rm -rf /root/tools-target /root/.cargo-build
+
+# pass is started from the launcher (menu -r), not from a terminal.
+mkdir -p "$H/.local/share/applications"
+cat >"$H/.local/share/applications/pass.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Pass
+Comment=KeePass password picker
+Exec=$H/.local/bin/pass
+Terminal=false
+Categories=System;Security;
+DESKTOP
 
 # udev rules
 mkdir -p /etc/udev/rules.d
 cat >/etc/udev/rules.d/90-hardware.rules <<'UDEVRULE'
 ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
 ACTION=="add", SUBSYSTEM=="rfkill", RUN+="/usr/bin/rfkill unblock all"
-ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/bin/chmod g+w /sys/class/leds/%k/brightness"
 ACTION=="add", SUBSYSTEM=="backlight", ATTR{brightness}="1"
+# Lid closed: keep external USB controllers from waking the machine. The
+# internal keyboard is i8042, so wake via keyboard/lid still works.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x0c0330", ATTR{power/wakeup}="disabled"
 UDEVRULE
 
 [ -s /etc/rc.local ] || echo '#!/bin/sh' >/etc/rc.local
@@ -349,6 +367,18 @@ cat >"$H/.bash_profile" <<'BASHPROFILE'
 
 if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
   export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  # Hybrid GPU: use the iGPU as the primary DRM device so the dGPU is not held
+  # open and can runtime-suspend. The dGPU is only added when a monitor is
+  # actually plugged into it (HDMI is often wired to the dGPU).
+  drm=""
+  for c in /sys/class/drm/card*; do
+    [ -r "$c/device/vendor" ] || continue
+    if [ "$(cat "$c/device/vendor")" = 0x10de ]; then
+      grep -qs '^connected' "$c"-*/status || continue
+    fi
+    drm="${drm:+$drm:}/dev/dri/${c##*/}"
+  done
+  [ -n "$drm" ] && export WLR_DRM_DEVICES="$drm"
   exec dbus-run-session -- dwl -s "$HOME/.local/bin/session" >/dev/null 2>"$HOME/.local/state/dwl.log"
 fi
 BASHPROFILE
@@ -367,6 +397,20 @@ done
 # fights with the iGPU over /dev/fb0 and can break the console.
 if [ "$HAS_NVIDIA" -eq 1 ]; then
   echo 'options nvidia_drm modeset=1' >/etc/modprobe.d/nvidia-drm.conf
+
+  # Drop a misspelled token left by earlier setup runs before adding the real
+  # one, so the kernel command line does not accumulate dead parameters.
+  sed -i 's/ *nvidia-drm\.modset=1//g' /etc/default/grub 2>/dev/null || true
+
+  # The module may load from the initramfs before /etc/modprobe.d is read, so
+  # force modesetting on the kernel command line too.
+  if ! grep -q 'nvidia_drm.modeset=1' /etc/default/grub 2>/dev/null; then
+    if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub 2>/dev/null; then
+      sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 nvidia_drm.modeset=1"/' /etc/default/grub
+    else
+      echo 'GRUB_CMDLINE_LINUX_DEFAULT="nvidia_drm.modeset=1"' >>/etc/default/grub
+    fi
+  fi
 fi
 
 # NVIDIA driver setup
@@ -379,6 +423,9 @@ if [ "$HAS_NVIDIA" -eq 1 ] && { [ "$HAS_INTEL" -eq 1 ] || [ "$HAS_AMD" -eq 1 ]; 
   # prime-run silently falls back to the iGPU. Keep the blacklist in here.
   cat >/etc/modprobe.d/nvidia.conf <<'NVMEOF'
 options nvidia NVreg_DynamicPowerManagement=0x02
+# On s2idle-only laptops (no S3) the dGPU otherwise stays powered during
+# suspend at ~6 W: battery drains and the fan keeps running with the lid shut.
+options nvidia NVreg_EnableS0ixPowerManagement=1
 blacklist nouveau
 blacklist nova_core
 blacklist nova_drm
@@ -421,6 +468,11 @@ else
 # Post-install mode: nothing would rebuild the initramfs, so the dracut config
 # written above never reaches it. Do it manually.
 command -v dracut >/dev/null 2>&1 && dracut --force
+# The kernel command line changed above; refresh the GRUB menu without
+# touching package configuration.
+if [ "$HAS_NVIDIA" -eq 1 ] && [ -d /boot/grub ] && command -v grub-mkconfig >/dev/null 2>&1; then
+  grub-mkconfig -o /boot/grub/grub.cfg
+fi
 fi
 
 chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
@@ -442,7 +494,10 @@ case "$MODE_CHOICE" in 2 | s | S | scripts) MODE=scripts ;; esac
 
 if [ "$MODE" = scripts ]; then
   read -rp "Install for existing user: " USERNAME
-  id "$USERNAME" >/dev/null 2>&1 || { echo "No such user: $USERNAME"; exit 1; }
+  id "$USERNAME" >/dev/null 2>&1 || {
+    echo "No such user: $USERNAME"
+    exit 1
+  }
   read -rp "Keyboard layout [us]: " KBLAYOUT
   KBLAYOUT=${KBLAYOUT:-us}
   read -rp "Install Vulkan? [Y/n]: " VULKAN_CHOICE
@@ -480,8 +535,10 @@ USERNAME=${USERNAME:-user}
 get_hash() {
   local a b
   until [ -n "$a" ] && [ "$a" = "$b" ]; do
-    read -rsp "Password for $1: " a; echo >&2
-    read -rsp "Retype password: " b; echo >&2
+    read -rsp "Password for $1: " a
+    echo >&2
+    read -rsp "Retype password: " b
+    echo >&2
     [ "$a" = "$b" ] || echo "Passwords don't match, try again." >&2
   done
   printf '%s' "$a" | openssl passwd -6 -stdin
@@ -528,7 +585,6 @@ fi
 
 read -rp "Type 'YES' to continue: " CONFIRM
 [ "$CONFIRM" = "YES" ] || exit 1
-
 
 # Disk prefix for partitions
 if [[ "$DISK" == *"nvme"* || "$DISK" == *"mmcblk"* ]]; then
@@ -648,22 +704,22 @@ detect_hw
 # Configure xbps repos
 REPO_BASE="https://repo-default.voidlinux.org"
 case "$MIRROR_CHOICE" in
-  2 | f | F | fastest)
-    best=0
-    for m in repo-fastly repo-de repo-fi; do
-      url="https://$m.voidlinux.org"
-      rm -f /tmp/mirror-probe
-      t0=$(date +%s%N)
-      if xbps-fetch -o /tmp/mirror-probe "$url/current/multilib/x86_64-repodata" >/dev/null 2>&1; then
-        t=$(( $(date +%s%N) - t0 ))
-        if [ "$best" -eq 0 ] || [ "$t" -lt "$best" ]; then
-          best=$t
-          REPO_BASE="$url"
-        fi
-      fi
-    done
+2 | f | F | fastest)
+  best=0
+  for m in repo-fastly repo-de repo-fi; do
+    url="https://$m.voidlinux.org"
     rm -f /tmp/mirror-probe
-    ;;
+    t0=$(date +%s%N)
+    if xbps-fetch -o /tmp/mirror-probe "$url/current/multilib/x86_64-repodata" >/dev/null 2>&1; then
+      t=$(($(date +%s%N) - t0))
+      if [ "$best" -eq 0 ] || [ "$t" -lt "$best" ]; then
+        best=$t
+        REPO_BASE="$url"
+      fi
+    fi
+  done
+  rm -f /tmp/mirror-probe
+  ;;
 esac
 
 mkdir -p /mnt/etc/xbps.d
