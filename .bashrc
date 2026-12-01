@@ -2,7 +2,7 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_STATE_HOME="$HOME/.local/state"
-export PATH="$HOME/.local/bin:$HOME/.config/view:$HOME/.config/play:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
 export LESS="-R"
 export LESS_TERMCAP_mb=$'\e[1;31m'
 export LESS_TERMCAP_md=$'\e[1;36m'
@@ -34,14 +34,35 @@ parse_git_branch() {
   git branch 2>/dev/null | sed -n '/^\*/s/^\* //p'
 }
 
-RED='\[\033[38;2;243;139;168m\]'
-GREEN='\[\033[38;2;166;227;161m\]'
-YELLOW='\[\033[38;2;249;226;175m\]'
-BLUE='\[\033[38;2;137;180;250m\]'
-MAUVE='\[\033[38;2;203;166;247m\]'
+# Use the terminal's ANSI palette instead of fixed truecolor values.
+RED='\[\033[31m\]'
+GREEN='\[\033[32m\]'
+YELLOW='\[\033[33m\]'
+BLUE='\[\033[34m\]'
+MAUVE='\[\033[35m\]'
 RESET='\[\033[0m\]'
 
 PS1="${GREEN}\u${RESET}@${BLUE}\h${RESET} ${YELLOW}\w${RESET} \$(parse_git_branch && echo \"(${MAUVE}\$(parse_git_branch)${RESET})\")\n${BLUE}>${RESET} "
+
+# Read a color from the terminal config; $2 is the fallback.
+_theme_color() {
+  local file="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" value
+  value=$(awk -F= -v key="$1" '
+    /^[[:space:]]*\[/ { colors = ($0 ~ /^[[:space:]]*\[colors/); next }
+    colors {
+      k = $1
+      gsub(/[[:space:]]/, "", k)
+      if (k == key) {
+        v = $2
+        sub(/^[[:space:]]+/, "", v)
+        sub(/[[:space:]].*$/, "", v)
+        sub(/^#/, "", v)
+        print v
+        exit
+      }
+    }' "$file" 2>/dev/null)
+  printf '%s' "${value:-$2}"
+}
 
 export FZF_DEFAULT_OPTS="
   --height=60%
@@ -54,9 +75,9 @@ export FZF_DEFAULT_OPTS="
   --marker='  '
   --preview='_fzf_preview {}'
   --preview-window=right,65%,wrap,border-none
-  --color=bg:#1e1e2e,bg+:#89b4fa,spinner:#89b4fa,hl:#94e2d5
-  --color=fg:#cdd6f4,header:#89b4fa,info:#a6e3a1,pointer:#cba6f7
-  --color=marker:#cba6f7,fg+:#1e1e2e,prompt:#89b4fa,hl+:#f9e2af,gutter:#1e1e2e
+  --color=bg:#$(_theme_color background 1f1f1f),bg+:#$(_theme_color regular4 89b4fa),spinner:#$(_theme_color regular4 89b4fa),hl:#$(_theme_color regular6 94e2d5)
+  --color=fg:#$(_theme_color foreground d6d6d6),header:#$(_theme_color regular4 89b4fa),info:#$(_theme_color regular2 a6e3a1),pointer:#$(_theme_color regular5 f5c2e7)
+  --color=marker:#$(_theme_color regular5 f5c2e7),fg+:#$(_theme_color background 1f1f1f),prompt:#$(_theme_color regular4 89b4fa),hl+:#$(_theme_color regular3 f9e2af),gutter:#$(_theme_color background 1f1f1f)
 "
 
 alias xi='sudo xbps-install -S'
