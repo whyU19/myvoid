@@ -43,7 +43,7 @@ use smithay_client_toolkit::{
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
-use wlkit::{theme, Canvas, Font, FONT_PT};
+use wlkit::{theme, Canvas, Font};
 
 const TAGS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -139,10 +139,10 @@ impl App {
                 if !p.starts_with('/') {
                     return None;
                 }
-                wlkit::load_fit(p, size, size, false, theme::BASE)
+                wlkit::load_fit(p, size, size, false, theme().base)
             }
             notif::IconSrc::Raw { data, w, h, stride, ch } => {
-                Some(wlkit::raw_to_tile(data, *w, *h, *stride, *ch, size, theme::BASE))
+                Some(wlkit::raw_to_tile(data, *w, *h, *stride, *ch, size, theme().base))
             }
         }
     }
@@ -283,7 +283,7 @@ impl App {
             let ty = (h - fh) / 2;
             let lr = fh / 2;
             let mut cv = Canvas::new(canvas, w, h);
-            cv.clear(theme::BASE);
+            cv.clear(theme().base);
 
             let mut x = 0;
             for (i, tag) in TAGS.iter().enumerate() {
@@ -292,11 +292,11 @@ impl App {
                 let selected = st.tagset & bit != 0;
                 let urgent = st.urg & bit != 0;
                 let (fg, bg) = if urgent {
-                    (theme::BASE, theme::RED)
+                    (theme().base, theme().red)
                 } else if selected {
-                    (theme::TEXT, theme::SURFACE0)
+                    (theme().text, theme().surface0)
                 } else {
-                    (theme::TEXT, theme::BASE)
+                    (theme().text, theme().base)
                 };
                 cv.rect(x, 0, tw, h, bg);
                 font.draw(&mut cv, x + lr, ty, tag, fg, tw);
@@ -311,28 +311,28 @@ impl App {
                 x += tw;
             }
             let lw = font.width(&st.layout) + 2 * lr;
-            cv.rect(x, 0, lw, h, theme::BASE);
-            font.draw(&mut cv, x + lr, ty, &st.layout, theme::TEXT, lw);
+            cv.rect(x, 0, lw, h, theme().base);
+            font.draw(&mut cv, x + lr, ty, &st.layout, theme().text, lw);
             x += lw;
 
             // right side: icon + text
             let icon_w = if icon.is_some() { h } else { 0 };
             let rw = (font.width(&right) + 2 * lr).min(w * 6 / 10);
             let rx = w - icon_w - rw;
-            cv.rect(rx, 0, rw, h, theme::BASE);
+            cv.rect(rx, 0, rw, h, theme().base);
             let shown = font.fit(&right, rw - 2 * lr).to_string();
-            font.draw(&mut cv, rx + lr, ty, &shown, theme::TEXT, rw - 2 * lr);
+            font.draw(&mut cv, rx + lr, ty, &shown, theme().text, rw - 2 * lr);
             if let Some(tile) = &icon {
                 cv.blit(tile, h, h, w - h, 0);
             }
 
             // title between layout and right text
             let tw = (rx - x).max(0);
-            let bg = if st.selmon { theme::SURFACE0 } else { theme::BASE };
+            let bg = if st.selmon { theme().surface0 } else { theme().base };
             cv.rect(x, 0, tw, h, bg);
             if tw > 2 * lr {
                 let t = font.fit(&st.title, tw - 2 * lr).to_string();
-                font.draw(&mut cv, x + lr, ty, &t, theme::TEXT, tw - 2 * lr);
+                font.draw(&mut cv, x + lr, ty, &t, theme().text, tw - 2 * lr);
             }
         }
         let b = &self.bars[idx];
@@ -418,7 +418,7 @@ impl ProvidesRegistryState for App {
 }
 
 fn main() {
-    let font = match Font::load(FONT_PT, true) {
+    let font = match Font::load() {
         Some(f) => f,
         None => {
             eprintln!("status: no usable font found");
