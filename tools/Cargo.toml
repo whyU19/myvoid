@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["wlkit", "menu", "setbg", "view", "play", "display", "status", "lock", "capture", "clipboard"]
+members = ["wltheme", "wlkit", "menu", "setbg", "view", "play", "display", "status", "lock", "capture", "clipboard", "notif", "pass"]
 
 [profile.release]
 opt-level = 3
